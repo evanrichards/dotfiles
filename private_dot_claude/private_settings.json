@@ -8,6 +8,7 @@
   "permissions": {
     "allow": [
       "Bash(./apps/backend/scripts/prod_sandbox.sh:*)",
+      "Bash(~/.claude/bin/agent-pane:*)",
       "Bash(gh stack submit --auto)",
       "Bash(temporal --env prod schedule trigger --schedule-id sandboxAgentImageRotationWorkflow-loop-eval-world)"
     ],

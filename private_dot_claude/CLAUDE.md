@@ -87,6 +87,14 @@ Your bash environment has access to some useful non-default tools:
   and other details.
 - `ldcli` is the LaunchDarkly CLI. Use it to inspect and manage feature flags
   directly rather than asking me to check the LaunchDarkly UI.
+- `~/.claude/bin/agent-pane` runs a process in a tmux window that I can
+  watch. Use it instead of background Bash for a dev server, a watcher, a
+  log tail, or a long build or test run. Start it with `agent-pane run <name>
+  -- '<cmd>'` from the worktree root, and pick a name from the worktree and
+  the task. Read the output with `agent-pane logs <name>`. To get the exit
+  code, run `agent-pane wait <name>` with `run_in_background`. Stop the
+  window with `agent-pane stop <name>` when the task is done. Keep short
+  commands in normal Bash. Run `agent-pane --help` for all options.
 - We use the loop-corp sandbox a _lot_ for debugging. If i am asking you about
   historical data or logs or mutating stuff, i am most likely asking you to
   write a script to get the answer. Write the script to a file and run it with

@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# Run a long process in a tmux window that Evan can watch, and let an agent
+# read its output and wait for it to finish.
+#
+# Each process gets one window in the tmux session "agents". The output and
+# the exit code go to $AGENT_PANE_DIR/<name>/ so an agent can read them
+# without scraping the screen.
+set -euo pipefail
+
+SESSION="${AGENT_PANE_SESSION:-agents}"
+STATE_ROOT="${AGENT_PANE_DIR:-${TMPDIR:-/tmp}/agent-pane}"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  agent-pane run <name> [-C dir] -- <command...>
+      Start <command> in window <name> of the "agents" tmux session.
+      The window runs in dir (default: the current directory).
+      A window that already has <name> is killed first, so "run" also restarts.
+      One argument is a shell string ("pnpm dev | grep -v debug");
+      several arguments are quoted one by one.
+  agent-pane wait <name> [-t seconds] [-n lines]
+      Block until the command exits. Print the last lines of output
+      (default 50) and exit with the command's exit code.
+      Exit 124 on timeout (default: no timeout).
+  agent-pane logs <name> [-n lines]
+      Print the last lines of output (default 50). Works while it runs.
+  agent-pane log-path <name>
+      Print the path of the full output file, for grep.
+  agent-pane ls
+      List the windows with their state and command.
+  agent-pane stop <name>
+      Kill the window and its process.
+EOF
+}
+
+die() {
+  echo "agent-pane: $*" >&2
+  exit 2
+}
+
+check_name() {
+  [[ "${1:-}" =~ ^[A-Za-z0-9_-]+$ ]] || die "name must match [A-Za-z0-9_-]+, got '${1:-}'"
+}
+
+target() { echo "${SESSION}:=$1"; }
+
+window_exists() {
+  tmux has-session -t "=${SESSION}" 2>/dev/null &&
+    tmux list-windows -t "=${SESSION}" -F '#{window_name}' | grep -qx -- "$1"
+}
+
+cmd_run() {
+  local name="${1:-}"
+  check_name "$name"
+  shift
+  local dir="$PWD"
+  while [[ $# -gt 0 && "$1" != "--" ]]; do
+    case "$1" in
+      -C) dir="$2"; shift 2 ;;
+      *) die "unknown option '$1' (put the command after --)" ;;
+    esac
+  done
+  [[ "${1:-}" == "--" ]] || die "missing -- before the command"
+  shift
+  [[ $# -gt 0 ]] || die "missing command"
+
+  local cmd_str
+  if [[ $# -eq 1 ]]; then
+    cmd_str="$1"
+  else
+    cmd_str="$(printf '%q ' "$@")"
+  fi
+
+  local state="${STATE_ROOT}/${name}"
+  mkdir -p "$state"
+  rm -f "$state/exit" "$state/output.log"
+  printf '%s\n' "$cmd_str" >"$state/cmd"
+  printf '%s\n' "$dir" >"$state/cwd"
+
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'cd %q || exit 1\n' "$dir"
+    printf 'printf "%%s\\n\\n" %q\n' "\$ ${cmd_str}"
+    echo '{'
+    printf '%s\n' "$cmd_str"
+    printf '} 2>&1 | tee %q\n' "$state/output.log"
+    echo 'code=${PIPESTATUS[0]}'
+    printf 'echo "$code" > %q\n' "$state/exit"
+    echo 'printf "\n[agent-pane] exited with %s\n" "$code"'
+    echo 'exec "${SHELL:-/bin/zsh}" -l'
+  } >"$state/run.sh"
+  chmod +x "$state/run.sh"
+
+  if window_exists "$name"; then
+    tmux kill-window -t "$(target "$name")"
+  fi
+  if tmux has-session -t "=${SESSION}" 2>/dev/null; then
+    tmux new-window -d -t "=${SESSION}:" -n "$name" -c "$dir" "$state/run.sh"
+  else
+    tmux new-session -d -s "$SESSION" -n "$name" -c "$dir" "$state/run.sh"
+  fi
+  tmux set-option -w -t "$(target "$name")" automatic-rename off
+
+  echo "started '$name' in tmux ${SESSION}:${name}"
+  echo "output: $state/output.log"
+}
+
+cmd_wait() {
+  local name="${1:-}"
+  check_name "$name"
+  shift
+  local timeout=0 lines=50
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -t) timeout="$2"; shift 2 ;;
+      -n) lines="$2"; shift 2 ;;
+      *) die "unknown option '$1'" ;;
+    esac
+  done
+  local state="${STATE_ROOT}/${name}"
+  [[ -f "$state/cmd" ]] || die "no process named '$name'"
+
+  local waited=0
+  while [[ ! -f "$state/exit" ]]; do
+    if ! window_exists "$name"; then
+      die "window '$name' is gone and wrote no exit code"
+    fi
+    if [[ "$timeout" -gt 0 && "$waited" -ge "$timeout" ]]; then
+      tail -n "$lines" "$state/output.log" 2>/dev/null || true
+      echo "agent-pane: '$name' still runs after ${timeout}s" >&2
+      exit 124
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+
+  local code
+  code="$(cat "$state/exit")"
+  tail -n "$lines" "$state/output.log" 2>/dev/null || true
+  echo "[agent-pane] '$name' exited with $code"
+  exit "$code"
+}
+
+cmd_logs() {
+  local name="${1:-}"
+  check_name "$name"
+  shift
+  local lines=50
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n) lines="$2"; shift 2 ;;
+      *) die "unknown option '$1'" ;;
+    esac
+  done
+  local log="${STATE_ROOT}/${name}/output.log"
+  [[ -f "$log" ]] || die "no output for '$name'"
+  tail -n "$lines" "$log"
+}
+
+cmd_log_path() {
+  check_name "${1:-}"
+  echo "${STATE_ROOT}/$1/output.log"
+}
+
+cmd_ls() {
+  tmux has-session -t "=${SESSION}" 2>/dev/null || { echo "no '${SESSION}' session"; return 0; }
+  local name state status
+  while IFS= read -r name; do
+    state="${STATE_ROOT}/${name}"
+    if [[ -f "$state/exit" ]]; then
+      status="exited $(cat "$state/exit")"
+    else
+      status="running"
+    fi
+    printf '%-24s %-10s %s\n' "$name" "$status" "$(cat "$state/cmd" 2>/dev/null || echo '?')"
+  done < <(tmux list-windows -t "=${SESSION}" -F '#{window_name}')
+}
+
+cmd_stop() {
+  check_name "${1:-}"
+  window_exists "$1" || die "no window named '$1'"
+  tmux kill-window -t "$(target "$1")"
+  echo "stopped '$1'"
+}
+
+case "${1:-}" in
+  run) shift; cmd_run "$@" ;;
+  wait) shift; cmd_wait "$@" ;;
+  logs) shift; cmd_logs "$@" ;;
+  log-path) shift; cmd_log_path "$@" ;;
+  ls) cmd_ls ;;
+  stop) shift; cmd_stop "$@" ;;
+  -h | --help | help | "") usage ;;
+  *) usage >&2; exit 2 ;;
+esac
