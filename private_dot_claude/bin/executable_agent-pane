@@ -31,6 +31,9 @@ Usage:
       List the windows with their state and command.
   agent-pane stop <name>
       Kill the window and its process.
+  agent-pane pick
+      Open an fzf selector of the windows with a live preview of the output.
+      Made for a tmux popup: bind-key a display-popup -E "agent-pane pick"
 EOF
 }
 
@@ -164,7 +167,7 @@ cmd_log_path() {
 }
 
 cmd_ls() {
-  tmux has-session -t "=${SESSION}" 2>/dev/null || { echo "no '${SESSION}' session"; return 0; }
+  tmux has-session -t "=${SESSION}" 2>/dev/null || { echo "no '${SESSION}' session" >&2; return 0; }
   local name state status
   while IFS= read -r name; do
     state="${STATE_ROOT}/${name}"
@@ -184,7 +187,31 @@ cmd_stop() {
   echo "stopped '$1'"
 }
 
+cmd_pick() {
+  local self q_root q_session
+  self="$(printf '%q' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")")"
+  q_root="$(printf '%q' "$STATE_ROOT")"
+  q_session="$(printf '%q' "$SESSION")"
+
+  if ! tmux has-session -t "=${SESSION}" 2>/dev/null; then
+    tmux display-message "agent-pane: no agent processes"
+    return 0
+  fi
+
+  fzf \
+    --ansi --no-sort --layout=reverse \
+    --header 'enter: follow log (ctrl-c, q to return) · ctrl-g: go to window · ctrl-x: stop · esc: close' \
+    --preview "tail -n 300 -f ${q_root}/{1}/output.log" \
+    --preview-window 'down,75%,follow,border-top' \
+    --bind "start:reload(${self} ls)" \
+    --bind "enter:execute(less -R +F ${q_root}/{1}/output.log)" \
+    --bind "ctrl-g:become(tmux switch-client -t ${q_session}:={1})" \
+    --bind "ctrl-x:execute-silent(${self} stop {1})+reload(${self} ls || true)" \
+    </dev/null || true
+}
+
 case "${1:-}" in
+  pick) cmd_pick ;;
   run) shift; cmd_run "$@" ;;
   wait) shift; cmd_wait "$@" ;;
   logs) shift; cmd_logs "$@" ;;
