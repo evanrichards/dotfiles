@@ -24,6 +24,12 @@ fluff on the cut list below.
 - The "and this is why it's important" excitement is real but it is chat
   content, not doc content. Put it in a note to Evan alongside the draft
   ("kept out of the doc: ..."); he promotes it deliberately or not at all.
+- An informational doc explains concepts in the order Evan thinks about
+  them, in "we", the way a story of how we got here reads. Never turn it
+  into a procedure or decision guide for the reader: no "ask these
+  questions in order", no flowchart of verdicts, no bold bucket labels, no
+  "a task, in this doc, is". Answers to "who is the audience" and "what
+  should the reader be able to do" do not make a doc instructional.
 
 ## The reader is linear
 
@@ -112,6 +118,13 @@ fluff on the cut list below.
   gets it on the first. Metaphors ("wearing costumes", "triages like a
   person who..."), motto sentences ("depth is a level, levels do not reveal
   flow"), and vivid images are the first thing to cut.
+- No hyperbole to carry a claim. Do not write "never", "cannot", "always"
+  or "was never" when the true claim is weaker. A benefit of the proposal
+  is usually what happens by default, not what is impossible without it:
+  write "its work does not reach triage by default", not "its work never
+  reaches triage". If a point only lands when it is overstated, do not
+  strengthen the wording. Tell Evan the point is weak, so he can decide
+  whether to keep it.
 - No em dashes. Use colons, semicolons, parentheses, or two sentences.
 - No quippy one-liners in work docs. Limit emoji.
 - Never write "substrate" or "honest" unless Evan used the word first.
@@ -144,6 +157,7 @@ doc content and this skill, none of the drafting conversation. Ghosts and
 residue read as noise to it, which is exactly what makes them cuttable.
 
 Whether editing fresh or inline, sweep each section against the lists above
-and fix in place. Check that the thesis opens the doc. Check diagrams and
+and fix in place. Read every absolute claim ("never", "cannot", "only",
+"no one") and check that it is literally true; report the ones that are not. Check that the thesis opens the doc. Check diagrams and
 figure labels too: they lag prose edits and keep old vocabulary alive. Note
 anything cut that carried real information so Evan can veto the cut.
